@@ -1,0 +1,150 @@
+version: '3.9'
+
+services:
+  # PostgreSQL Database Service
+  postgres:
+    image: postgres:15-alpine
+    container_name: deathstix_postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: deathstix_dev
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+    
+    ports:
+      - "5432:5432"
+    
+    volumes:
+      # Persist database data between container restarts
+      - postgres_data:/var/lib/postgresql/data
+      # Initialize database with schema on first run
+      - ./schema.sql:/docker-entrypoint-initdb.d/schema.sql
+    
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    
+    networks:
+      - deathstix_network
+
+  # Optional: pgAdmin for PostgreSQL GUI (remove if not needed)
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: deathstix_pgadmin
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@deathstix.local
+      PGADMIN_DEFAULT_PASSWORD: admin
+    
+    ports:
+      - "5050:80"
+    
+    depends_on:
+      postgres:
+        condition: service_healthy
+    
+    networks:
+      - deathstix_network
+
+  # Optional: Redis for caching/sessions
+  redis:
+    image: redis:7-alpine
+    container_name: deathstix_redis
+    ports:
+      - "6379:6379"
+    
+    volumes:
+      - redis_data:/data
+    
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    
+    networks:
+      - deathstix_network
+
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+
+networks:
+  deathstix_network:
+    driver: bridge
+
+# ============================================
+# USAGE INSTRUCTIONS
+# ============================================
+#
+# Start all services:
+#   docker-compose up -d
+#
+# View logs:
+#   docker-compose logs -f
+#
+# View specific service logs:
+#   docker-compose logs -f postgres
+#
+# Stop services:
+#   docker-compose down
+#
+# Stop and remove all data (WARNING: deletes database):
+#   docker-compose down -v
+#
+# Connect to PostgreSQL in running container:
+#   docker-compose exec postgres psql -U postgres -d deathstix_dev
+#
+# Run migrations in container:
+#   docker-compose exec postgres npm run db:migrate
+#
+# Access pgAdmin (optional):
+#   http://localhost:5050
+#   Login: admin@deathstix.local / admin
+#
+# View PostgreSQL connection string for .env.local:
+#   DATABASE_URL=postgresql://postgres:postgres@localhost:5432/deathstix_dev
+#
+# ============================================
+# ENVIRONMENT VARIABLES
+# ============================================
+#
+# For .env.local when using Docker:
+#
+# NODE_ENV=development
+# REACT_APP_API_URL=http://localhost:3000
+# DATABASE_URL=postgresql://postgres:postgres@localhost:5432/deathstix_dev
+# REDIS_URL=redis://localhost:6379
+# DB_HOST=localhost
+# DB_PORT=5432
+# DB_USER=postgres
+# DB_PASSWORD=postgres
+# DB_NAME=deathstix_dev
+#
+# ============================================
+# TROUBLESHOOTING
+# ============================================
+#
+# Port already in use (5432):
+#   Kill the process: lsof -ti:5432 | xargs kill -9
+#   Or use a different port: Change 5432:5432 to 5433:5432
+#
+# Database won't start:
+#   Clean volumes: docker-compose down -v
+#   Check Docker is running: docker ps
+#   View logs: docker-compose logs postgres
+#
+# Can't connect to PostgreSQL:
+#   Ensure container is healthy: docker-compose ps
+#   Verify DATABASE_URL in .env.local
+#   Check PostgreSQL is listening: docker-compose exec postgres pg_isready
+#
+# pgAdmin can't connect to postgres:
+#   pgAdmin runs on host machine, not in Docker network
+#   PostgreSQL URL in pgAdmin: postgres (container name)
+#   Port: 5432
+#   Username: postgres
+#   Password: postgres
